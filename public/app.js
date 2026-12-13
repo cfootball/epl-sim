@@ -1,5 +1,6 @@
 import { computeTable, decodePicks, encodePicks, expectedGoals, outcomeProbs, simulate, strengths } from './sim.js';
 import { teamColor, teamLabel } from './teams.js';
+import { LEAGUES, leagueByCode, sumPos } from './leagues.js';
 
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -7,41 +8,74 @@ const pct = (p) => (p >= 0.995 ? '100%' : p < 0.005 ? (p > 0 ? '<1%' : '–') : 
 const SIMS = matchMedia('(max-width: 600px)').matches ? 3000 : 5000;
 const kst = (iso, opt) => new Date(iso).toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', ...opt });
 
-let data, teamById, str, picks = {}, sim = null, tab = 'table', teamFilter = '', uclSpots = 4;
+let data, teamById, str, picks = {}, sim = null, tab = 'table', teamFilter = '', topSpots = 4;
+let lg = LEAGUES[0], available = {};
+const picksKey = () => `picks:${lg.code}:${data.season}`;
 const store = { get: (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } }, set: (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} } };
 
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('on'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.remove('on'), 1800); }
 
 async function init() {
   try {
-    const r = await fetch('./data/pl.json', { cache: 'no-cache' });
-    if (!r.ok) throw new Error('데이터 파일이 없어요');
-    data = await r.json();
+    const r = await fetch('./data/leagues.json', { cache: 'no-cache' });
+    if (!r.ok) throw new Error('리그 목록 파일이 없어요');
+    available = await r.json();
   } catch (e) {
     $('main').innerHTML = `<p class="err">경기 데이터를 불러오지 못했어요.<br><small>${esc(e.message)}</small></p>`;
+    return;
+  }
+  const qs = new URLSearchParams(location.search);
+  const want = qs.get('l') ?? store.get('league', 'PL');
+  const code = available[want] ? want : LEAGUES.find((l) => available[l.code])?.code;
+  renderLeagueBar();
+  await loadLeague(code, qs.get('p'));
+  if (qs.get('p') || qs.get('l')) history.replaceState(null, '', location.pathname);
+}
+
+function renderLeagueBar() {
+  $('leagues').innerHTML = LEAGUES.filter((l) => available[l.code])
+    .map((l) => `<button data-league="${l.code}" class="${l.code === lg.code ? 'on' : ''}">${l.flag} ${esc(l.name)}</button>`).join('');
+  $('leagues').querySelectorAll('[data-league]').forEach((b) => b.onclick = () => { if (b.dataset.league !== lg.code) loadLeague(b.dataset.league); });
+}
+
+async function loadLeague(code, sharedPicks = null) {
+  lg = leagueByCode(code);
+  store.set('league', lg.code);
+  renderLeagueBar();
+  closeTeam();
+  sim = null; teamFilter = '';
+  $('main').innerHTML = '<p class="err" style="color:var(--muted)">불러오는 중…</p>';
+  try {
+    const r = await fetch(`./data/${lg.code}.json`, { cache: 'no-cache' });
+    if (!r.ok) throw new Error(`${lg.name} 데이터가 없어요`);
+    data = await r.json();
+  } catch (e) {
+    $('main').innerHTML = `<p class="err">${esc(e.message)}</p>`;
     return;
   }
   teamById = new Map(data.teams.map((t) => [t.id, t]));
   str = strengths(data);
   const open = new Set(data.matches.filter((m) => m.status !== 'FT').map((m) => m.id));
-  const fromUrl = new URLSearchParams(location.search).get('p');
-  if (fromUrl) {
-    picks = decodePicks(fromUrl, open);
+  if (sharedPicks) {
+    picks = decodePicks(sharedPicks, open);
     if (Object.keys(picks).length) toast('공유된 예측을 불러왔어요');
-    history.replaceState(null, '', location.pathname);
   } else {
-    picks = Object.fromEntries(Object.entries(store.get('picks:' + data.season, {})).filter(([id]) => open.has(Number(id))));
+    picks = Object.fromEntries(Object.entries(store.get(picksKey(), {})).filter(([id]) => open.has(Number(id))));
   }
-  uclSpots = store.get('ucl', 4);
+  topSpots = store.get('top:' + lg.code, lg.top.default);
+  if (!lg.top.options.includes(topSpots)) topSpots = lg.top.default;
   const played = data.matches.length - open.size;
-  $('sub').textContent = `${data.season} 시즌 · ${played}/${data.matches.length}경기 종료 · 데이터 기준 ${kst(data.updatedAt, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
-  if (data.prior) $('modelNote').textContent = `남은 경기는 지난 시즌(${data.priorSeason}) 전력에서 출발해 이번 시즌 득점·실점으로 갱신한 공격력·수비력으로 수천 번 시뮬레이션합니다. 승격팀은 지난 시즌 강등팀 평균 전력에서 시작해요.`;
+  $('sub').textContent = `${lg.name} ${data.season} · ${played}/${data.matches.length}경기 종료 · 데이터 기준 ${kst(data.updatedAt, { month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' })}`;
+  document.title = `${lg.name} 순위 시뮬레이터 — 남은 경기 직접 찍어보기`;
+  $('modelNote').textContent = data.prior
+    ? `남은 경기는 지난 시즌(${data.priorSeason}) 전력에서 출발해 이번 시즌 득점·실점으로 갱신한 공격력·수비력으로 수천 번 시뮬레이션합니다. 승격팀은 지난 시즌 강등팀 평균 전력에서 시작해요.`
+    : '남은 경기는 이번 시즌 각 팀의 득점·실점으로 계산한 공격력·수비력으로 수천 번 시뮬레이션합니다.';
   recompute(true);
 }
 
 let simTimer;
 function recompute(now = false) {
-  store.set('picks:' + data.season, picks);
+  store.set(picksKey(), picks);
   render();
   clearTimeout(simTimer);
   $('busy').classList.add('on');
@@ -59,10 +93,22 @@ function predictedOrder(rows) {
   return [...rows].sort((a, b) => sim.teams[b.id].avgPts - sim.teams[a.id].avgPts || sim.teams[a.id].avgPos - sim.teams[b.id].avgPos);
 }
 function zoneColor(rank, n) {
-  if (rank <= uclSpots) return 'var(--ucl)';
-  if (rank === uclSpots + 1) return 'var(--uel)';
-  if (rank > n - 3) return 'var(--rel)';
+  if (rank <= topSpots) return lg.top.promotion ? 'var(--win)' : 'var(--ucl)';
+  if (lg.playoffUp && rank >= lg.playoffUp[0] && rank <= lg.playoffUp[1]) return 'var(--uel)';
+  if (!lg.top.promotion && rank === topSpots + 1) return 'var(--uel)';
+  if (rank > n - lg.releg) return 'var(--rel)';
+  if (lg.playoff && rank === lg.playoff) return '#f5c542';
   return 'transparent';
+}
+const topProb = (s) => sumPos(s.pos, 1, topSpots);
+const relegProb = (s) => sumPos(s.pos, s.pos.length - lg.releg + 1, s.pos.length);
+function zoneLegend() {
+  const parts = [`<span style="color:${lg.top.promotion ? 'var(--win)' : 'var(--ucl)'}">■</span> ${lg.top.promotion ? '자동 승격' : '챔스'} ${topSpots}위까지`];
+  if (lg.playoffUp) parts.push(`<span style="color:var(--uel)">■</span> 승격 플레이오프 ${lg.playoffUp[0]}~${lg.playoffUp[1]}위`);
+  else parts.push(`<span style="color:var(--uel)">■</span> 유로파 등`);
+  if (lg.playoff) parts.push(`<span style="color:#f5c542">■</span> 강등 플레이오프 ${lg.playoff}위`);
+  parts.push(`<span style="color:var(--rel)">■</span> 강등 하위 ${lg.releg}팀`);
+  return parts.join(' · ');
 }
 function heat(p, rgb) { return `background: rgba(${rgb}, ${Math.min(0.85, p * 0.9 + (p > 0 ? 0.08 : 0))})`; }
 
@@ -76,13 +122,15 @@ function renderTable() {
   const n = rows.length;
   let html = `<div class="note">${pickedCount ? `<b>직접 고른 경기 ${pickedCount}개</b>를 반영한 예상이에요. ` : '<b>남은 경기 찍기</b> 탭에서 결과를 고르면 순위와 확률이 바로 바뀌어요. '}
     팀을 누르면 순위별 확률을 볼 수 있어요.
-    <label style="display:block;margin-top:6px">챔스 진출: <select id="ucl"><option value="4" ${uclSpots === 4 ? 'selected' : ''}>4위까지</option><option value="5" ${uclSpots === 5 ? 'selected' : ''}>5위까지 (유럽 대회 성적에 따라)</option></select></label></div>
-    <table><thead><tr><th>#</th><th>팀</th><th class="hide-sm">경기</th><th>승점</th><th>예상</th><th>우승</th><th>챔스</th><th>강등</th></tr></thead><tbody>`;
+    <div style="margin-top:6px;font-size:11px">${zoneLegend()}</div>
+    ${lg.top.options.length > 1 ? `<label style="display:block;margin-top:6px">${lg.top.label} 진출: <select id="ucl">${lg.top.options.map((o) => `<option value="${o}" ${o === topSpots ? 'selected' : ''}>${o}위까지${o === Math.max(...lg.top.options) ? ' (출전권 늘어나는 경우)' : ''}</option>`).join('')}</select></label>` : ''}</div>
+    <table><thead><tr><th>#</th><th>팀</th><th class="hide-sm">경기</th><th>승점</th><th>예상</th><th>우승</th><th>${lg.top.label}</th><th>강등</th></tr></thead><tbody>`;
   rows.forEach((r, i) => {
     const t = teamById.get(r.id);
     const s = sim?.teams[r.id];
     const move = nowRank.get(r.id) - (i + 1);
-    const ucl = s ? (uclSpots === 5 ? s.ucl5 : s.ucl4) : 0;
+    const ucl = s ? topProb(s) : 0;
+    const rel = s ? relegProb(s) : 0;
     html += `<tr class="team" data-team="${r.id}">
       <td class="rk" style="--z:${zoneColor(i + 1, n)}">${i + 1}</td>
       <td><div class="tm"><span class="dot" style="background:${teamColor(t)}"></span><span>${esc(teamLabel(t))}</span></div>
@@ -92,11 +140,11 @@ function renderTable() {
       <td>${s ? Math.round(s.avgPts) : '…'}</td>
       <td class="pct" style="${s ? heat(s.title, '0,224,164') : ''}">${s ? pct(s.title) : ''}</td>
       <td class="pct" style="${s ? heat(ucl, '47,123,255') : ''}">${s ? pct(ucl) : ''}</td>
-      <td class="pct" style="${s ? heat(s.releg, '255,77,94') : ''}">${s ? pct(s.releg) : ''}</td></tr>`;
+      <td class="pct" style="${s ? heat(rel, '255,77,94') : ''}">${s ? pct(rel) : ''}</td></tr>`;
   });
   html += '</tbody></table>';
   $('main').innerHTML = html;
-  $('ucl').onchange = (e) => { uclSpots = Number(e.target.value); store.set('ucl', uclSpots); render(); };
+  if ($('ucl')) $('ucl').onchange = (e) => { topSpots = Number(e.target.value); store.set('top:' + lg.code, topSpots); render(); };
 }
 
 // ---------- 남은 경기 ----------
@@ -161,7 +209,7 @@ function showTeam(id) {
     <h2><span class="dot" style="background:${teamColor(t)};width:14px;height:14px"></span>${esc(teamLabel(t))} <button id="closeSheet" style="margin-left:auto">닫기</button></h2>
     <div class="sub">현재 ${curRank}위 · 승점 ${row.pts} · ${row.w}승 ${row.d}무 ${row.l}패 · 득실 ${row.gd > 0 ? '+' : ''}${row.gd}${mine && mine.pts !== row.pts ? ` · 고른 결과 반영 시 승점 ${mine.pts}` : ''}</div>
     ${s ? `<div class="stats"><div><small>예상 승점</small><b>${Math.round(s.avgPts)}</b></div><div><small>우승</small><b>${pct(s.title)}</b></div>
-      <div><small>챔스(${uclSpots}위)</small><b>${pct(uclSpots === 5 ? s.ucl5 : s.ucl4)}</b></div><div><small>강등</small><b>${pct(s.releg)}</b></div></div>
+      <div><small>${lg.top.label}(${topSpots}위)</small><b>${pct(topProb(s))}</b></div><div><small>강등</small><b>${pct(relegProb(s))}</b></div></div>
       <div class="dist">${s.pos.map((p, i) => `<div class="${i + 1 === Math.round(s.avgPos) ? 'cur' : ''}" style="height:${(p / max) * 100}%" title="${i + 1}위 ${pct(p)}"></div>`).join('')}</div>
       <div class="distx">${s.pos.map((_, i) => `<span>${i + 1}</span>`).join('')}</div>
       <div class="sub" style="text-align:center">최종 순위별 확률 (가장 가능성 높은 순위 ${s.pos.indexOf(max) + 1}위 · ${pct(max)})</div>` : '<p class="sub">계산 중…</p>'}
@@ -216,7 +264,7 @@ document.querySelectorAll('nav [data-tab]').forEach((b) => b.onclick = () => {
 });
 $('reset').onclick = () => { if (Object.keys(picks).length && confirm('고른 경기 결과를 모두 지울까요?')) { picks = {}; recompute(); } };
 $('shareLink').onclick = async () => {
-  const url = location.origin + location.pathname + (Object.keys(picks).length ? '?p=' + encodePicks(picks) : '');
+  const url = location.origin + location.pathname + `?l=${lg.code}` + (Object.keys(picks).length ? '&p=' + encodePicks(picks) : '');
   try { await navigator.clipboard.writeText(url); toast('링크를 복사했어요'); } catch { prompt('이 링크를 복사하세요', url); }
 };
 $('shareImg').onclick = shareImage;
@@ -231,31 +279,32 @@ async function shareImage() {
   const font = (w, s) => `${w} ${s}px Pretendard, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif`;
   const grd = g.createLinearGradient(0, 0, W, H); grd.addColorStop(0, '#11132a'); grd.addColorStop(1, '#1b1240');
   g.fillStyle = grd; g.fillRect(0, 0, W, H);
-  g.fillStyle = '#00e0a4'; g.font = font(800, 30); g.fillText(`${data.season} 프리미어리그`, 60, 80);
+  g.fillStyle = '#00e0a4'; g.font = font(800, 30); g.fillText(`${data.season} ${lg.name}`, 60, 80);
   g.fillStyle = '#fff'; g.font = font(900, 58); g.fillText('내가 예측한 최종 순위', 60, 150);
   const picked = Object.keys(picks).length;
   g.fillStyle = '#9096b8'; g.font = font(500, 26); g.fillText(picked ? `직접 고른 경기 ${picked}개 반영 · ${sim.n.toLocaleString()}번 시뮬레이션` : `${sim.n.toLocaleString()}번 시뮬레이션 평균`, 60, 195);
   const rows = predictedOrder(computeTable(data, picks));
-  const top = 235, rowH = 52;
+  const top = 235, rowH = Math.min(52, Math.floor((H - 300) / rows.length));
   g.font = font(600, 22); g.fillStyle = '#9096b8';
   g.fillText('예상승점', 760, top - 8); g.fillText('우승', 905, top - 8);
   rows.forEach((r, i) => {
     const y = top + i * rowH, t = teamById.get(r.id), s = sim.teams[r.id];
     if (i % 2 === 0) { g.fillStyle = 'rgba(255,255,255,.035)'; g.fillRect(40, y, W - 80, rowH); }
-    const zc = i + 1 <= uclSpots ? '#2f7bff' : i + 1 === uclSpots + 1 ? '#f39c12' : i >= rows.length - 3 ? '#ff4d5e' : null;
+    const zc = { 'var(--ucl)': '#2f7bff', 'var(--win)': '#00c48c', 'var(--uel)': '#f39c12', 'var(--rel)': '#ff4d5e', '#f5c542': '#f5c542' }[zoneColor(i + 1, rows.length)] ?? null;
     if (zc) { g.fillStyle = zc; g.fillRect(40, y + 8, 6, rowH - 16); }
-    g.fillStyle = '#fff'; g.font = font(800, 28); g.textAlign = 'right'; g.fillText(String(i + 1), 105, y + 36); g.textAlign = 'left';
-    g.fillStyle = teamColor(t); g.beginPath(); g.arc(140, y + 26, 11, 0, Math.PI * 2); g.fill();
-    g.fillStyle = '#fff'; g.font = font(700, 28); g.fillText(teamLabel(t), 168, y + 36);
-    g.font = font(800, 28); g.textAlign = 'right'; g.fillText(String(Math.round(s.avgPts)), 860, y + 36);
-    g.fillStyle = s.title >= 0.005 ? '#00e0a4' : '#5b6085'; g.fillText(pct(s.title), 985, y + 36); g.textAlign = 'left';
+    const fs = rowH >= 48 ? 28 : 24, base = y + rowH * 0.68;
+    g.fillStyle = '#fff'; g.font = font(800, fs); g.textAlign = 'right'; g.fillText(String(i + 1), 105, base); g.textAlign = 'left';
+    g.fillStyle = teamColor(t); g.beginPath(); g.arc(140, y + rowH / 2, rowH >= 48 ? 11 : 9, 0, Math.PI * 2); g.fill();
+    g.fillStyle = '#fff'; g.font = font(700, fs); g.fillText(teamLabel(t), 168, base);
+    g.font = font(800, fs); g.textAlign = 'right'; g.fillText(String(Math.round(s.avgPts)), 860, base);
+    g.fillStyle = s.title >= 0.005 ? '#00e0a4' : '#5b6085'; g.fillText(pct(s.title), 985, base); g.textAlign = 'left';
   });
   g.fillStyle = '#9096b8'; g.font = font(500, 22);
   g.fillText(`${location.host || '프리미어리그 순위 시뮬레이터'} · 재미로 보는 예측`, 60, H - 40);
   const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-  const file = new File([blob], 'my-pl-prediction.png', { type: 'image/png' });
+  const file = new File([blob], `my-${lg.code.toLowerCase()}-prediction.png`, { type: 'image/png' });
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: '내 프리미어리그 예측' }); return; } catch { /* 취소 */ }
+    try { await navigator.share({ files: [file], title: `내 ${lg.name} 예측` }); return; } catch { /* 취소 */ }
   }
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = file.name; a.click();
   toast('이미지를 저장했어요');

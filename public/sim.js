@@ -113,22 +113,28 @@ export function strengths(data, opts = {}) {
 /**
  * 지난 시즌 데이터 → 이번 시즌 출발 전력 (prior)
  * - 시즌이 바뀌면 전력이 평균 쪽으로 돌아오는 경향 → regress 만큼만 반영 (0.75 = 25% 평균 쪽으로)
- * - 승격팀(지난 시즌에 없던 팀)은 지난 시즌 강등된 하위 3팀의 평균 전력에서 시작
- * @returns {{ [teamId]: { att, def, promoted?: true } }}
+ * - 새로 들어온 팀:
+ *   - 아래 리그에서 승격한 팀 → 지난 시즌 하위 3팀(강등팀) 평균 전력에서 시작
+ *   - 위 리그에서 강등돼 내려온 팀 (fromAbove 에 포함) → 지난 시즌 상위 3팀 평균 전력에서 시작
+ * @returns {{ [teamId]: { att, def, promoted?: true, relegated?: true } }}
  */
-export function computePrior(prevData, currentTeamIds, regress = 0.75) {
+export function computePrior(prevData, currentTeamIds, opts = {}) {
+  const { regress = 0.75, fromAbove = new Set() } = typeof opts === 'number' ? { regress: opts } : opts;
   const raw = strengths(prevData, { shrink: 0 });
   const toward = (x) => 1 + regress * (x - 1);
   const table = computeTable(prevData);
-  const bottom = table.slice(-3).map((r) => raw.teams.get(r.id));
-  const promoted = {
-    att: toward(bottom.reduce((a, t) => a + t.att, 0) / bottom.length),
-    def: toward(bottom.reduce((a, t) => a + t.def, 0) / bottom.length),
+  const avgOf = (rows) => {
+    const ts = rows.map((r) => raw.teams.get(r.id));
+    return { att: toward(ts.reduce((a, t) => a + t.att, 0) / ts.length), def: toward(ts.reduce((a, t) => a + t.def, 0) / ts.length) };
   };
+  const promoted = avgOf(table.slice(-3));
+  const relegated = avgOf(table.slice(0, 3));
   const out = {};
   for (const id of currentTeamIds) {
     const t = raw.teams.get(id);
-    out[id] = t ? { att: toward(t.att), def: toward(t.def) } : { ...promoted, promoted: true };
+    if (t) out[id] = { att: toward(t.att), def: toward(t.def) };
+    else if (fromAbove.has(id)) out[id] = { ...relegated, relegated: true };
+    else out[id] = { ...promoted, promoted: true };
   }
   return out;
 }

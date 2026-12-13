@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-<title>프리미어리그 순위 시뮬레이터 — 남은 경기 직접 찍어보기</title>
-<meta name="description" content="프리미어리그 남은 경기 결과를 직접 골라 최종 순위와 우승·챔피언스리그·강등 확률을 계산해 보세요." />
+<title>해외축구 순위 시뮬레이터 — 남은 경기 직접 찍어보기</title>
+<meta name="description" content="프리미어리그·라리가·분데스리가·세리에A·리그1 남은 경기 결과를 직접 골라 최종 순위와 우승·챔스·강등 확률을 계산해 보세요." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://cfootball.github.io/epl-sim/" />
-<meta property="og:title" content="프리미어리그 순위 시뮬레이터" />
+<meta property="og:title" content="해외축구 순위 시뮬레이터 — 프리미어리그·라리가·분데스리가·세리에A·리그1" />
 <meta property="og:description" content="남은 경기 결과를 직접 찍고 우승·챔스·강등 확률 확인하기" />
 <meta property="og:image" content="https://cfootball.github.io/epl-sim/og.jpg" />
 <meta property="og:image:width" content="1200" />
@@ -29,7 +29,11 @@
   h1 { margin: 0; font-size: 20px; letter-spacing: -.02em; display: flex; align-items: center; gap: 9px; }
   h1 img { width: 30px; height: 30px; flex: none; }
   h1 span { color: var(--accent); }
-  .sub { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 8px; }
+  .leagues { display: flex; gap: 6px; margin-top: 10px; overflow-x: auto; scrollbar-width: none; -webkit-overflow-scrolling: touch; padding-bottom: 2px; }
+  .leagues::-webkit-scrollbar { display: none; }
+  .leagues button { flex: none; padding: 6px 11px; border-radius: 99px; font-size: 13px; font-weight: 700; color: var(--muted); }
+  .leagues button.on { background: var(--text); color: var(--bg); border-color: var(--text); }
   .bar { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
   button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; cursor: pointer; }
   button:active { transform: scale(.97); }
@@ -95,7 +99,8 @@
 </head>
 <body>
 <header>
-  <h1><img src="./favicon.svg" alt="" />프리미어리그&nbsp;<span>순위 시뮬레이터</span></h1>
+  <h1><img src="./favicon.svg" alt="" />해외축구&nbsp;<span>순위 시뮬레이터</span></h1>
+  <div class="leagues" id="leagues"></div>
   <div class="sub" id="sub">불러오는 중…</div>
   <div class="bar">
     <button class="primary" id="shareImg">📸 내 예측 이미지</button>
@@ -111,8 +116,8 @@
 <footer>
   <span id="modelNote">남은 경기는 각 팀의 득점·실점으로 계산한 공격력·수비력을 바탕으로 수천 번 시뮬레이션합니다.</span> 직접 고른 경기는 그 결과로 고정돼요.
   재미로 보는 예측이며 실제 결과와 다를 수 있습니다. <b>도박·베팅 목적으로 사용하지 마세요.</b><br />
-  동률 순위는 승점 → 골득실 → 다득점 순으로만 정렬합니다 (실제 규정의 상대 전적 등은 반영하지 않음).<br />
-  Football data provided by the <a href="https://www.football-data.org" target="_blank" rel="noopener">Football-Data.org</a> API · 이 사이트는 프리미어리그 및 각 구단과 관련이 없습니다.
+  동률 순위는 모든 리그에서 승점 → 골득실 → 다득점 순으로만 정렬합니다 (라리가·세리에A 등의 상대 전적 우선 규정은 반영하지 않음). 유럽대항전 출전권은 해마다 바뀌어 직접 고를 수 있게 했어요.<br />
+  Football data provided by the <a href="https://www.football-data.org" target="_blank" rel="noopener">Football-Data.org</a> API · 이 사이트는 각 리그 및 구단과 관련이 없는 비공식 팬 사이트입니다.
 </footer>
 <div class="busy" id="busy">계산 중…</div>
 <div class="toast" id="toast"></div>

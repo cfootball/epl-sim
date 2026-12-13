@@ -217,43 +217,98 @@ describe('지난 시즌 전력 보정', () => {
   });
 });
 
-describe('데이터 받기 스크립트 (가짜 API)', () => {
-  async function run(prevStatus: number) {
+describe('데이터 받기 스크립트 (가짜 API, 여러 리그)', () => {
+  /** id 를 겹치지 않게 바꾼 가상 시즌 */
+  function season(year: number, idBase: number, played: number, teams = 20) {
+    const raw = fakeSeason(played, idBase);
+    raw.filters.season = String(year);
+    for (const m of raw.matches) {
+      for (const side of ['homeTeam', 'awayTeam'] as const) m[side] = { ...m[side], id: m[side].id - 100 + idBase };
+      m.id += idBase * 1000;
+    }
+    raw.matches = raw.matches.filter((m: any) => m.homeTeam.id - idBase < teams && m.awayTeam.id - idBase < teams);
+    return raw;
+  }
+
+  async function run(opts: { blocked?: string[]; prevBlocked?: boolean; cacheDir?: string } = {}) {
     const dir = mkdtempSync(pj(tmpdir(), 'epl-'));
-    process.env.EPL_DATA_FILE = pj(dir, 'pl.json');
-    process.env.EPL_CACHE_DIR = pj(dir, 'cache');
+    process.env.EPL_DATA_DIR = pj(dir, 'data');
+    process.env.EPL_CACHE_DIR = opts.cacheDir ?? pj(dir, 'cache');
+    process.env.EPL_API_DELAY_MS = '0';
     process.env.FOOTBALL_DATA_TOKEN = 'test-token';
-    const cur = fakeSeason(14, 9), prev = fakeSeason(38, 3);
-    prev.filters.season = '2025';
+    // 챔피언십: 이번 시즌 팀 중 하나(5000)는 지난 시즌 프리미어리그 팀 → "강등돼 내려온 팀"
+    const plPrev = season(2025, 5000, 38);
+    const elcCur = season(2026, 7000, 14);
+    for (const m of elcCur.matches) for (const side of ['homeTeam', 'awayTeam'] as const) if (m[side].id === 7000) m[side] = { ...m[side], id: 5000 };
     const calls: string[] = [];
     const orig = globalThis.fetch;
-    globalThis.fetch = (async (url: string, init: any) => {
-      calls.push(String(url));
-      expect(init.headers['X-Auth-Token']).toBe('test-token');
-      if (String(url).includes('season=2025')) return new Response(prevStatus === 200 ? JSON.stringify(prev) : '{}', { status: prevStatus });
-      return new Response(JSON.stringify(cur), { status: 200 });
+    globalThis.fetch = (async (url: string) => {
+      const u = String(url);
+      calls.push(u);
+      const code = u.split('/competitions/')[1].split('/')[0];
+      const isPrev = u.includes('season=2025');
+      if (opts.blocked?.includes(code)) return new Response('{}', { status: 403 });
+      if (isPrev && opts.prevBlocked) return new Response('{}', { status: 403 });
+      if (code === 'PL') return new Response(JSON.stringify(isPrev ? plPrev : season(2026, 5000, 14)), { status: 200 });
+      if (code === 'ELC') return new Response(JSON.stringify(isPrev ? season(2025, 7000, 38) : elcCur), { status: 200 });
+      const base = 1000 + ['PD', 'BL1', 'SA', 'FL1', 'DED', 'PPL'].indexOf(code) * 300;
+      return new Response(JSON.stringify(season(isPrev ? 2025 : 2026, base, isPrev ? 38 : 14)), { status: 200 });
     }) as any;
     try {
       const { updateData } = await import('../scripts/update-data');
-      const r = await updateData();
-      return { r, saved: JSON.parse(rf(pj(dir, 'pl.json'), 'utf8')), calls };
+      const rs = await updateData();
+      const read = (f: string) => JSON.parse(rf(pj(dir, 'data', f), 'utf8'));
+      return { rs, read, calls };
     } finally {
       globalThis.fetch = orig;
     }
   }
 
-  it('지난 시즌을 받으면 prior 저장', async () => {
-    const { r, saved, calls } = await run(200);
-    expect(calls.some((u) => u.includes('season=2025'))).toBe(true);
-    expect(saved.priorSeason).toBe('2025-26');
-    expect(Object.keys(saved.prior)).toHaveLength(20);
-    expect(r.prior).toContain('지난 시즌(2025-26) 전력 반영');
+  it('8개 리그 저장 + 리그 목록 파일', async () => {
+    const { rs, read } = await run();
+    expect(rs.filter((r) => r.ok).map((r) => r.code)).toEqual(['PL', 'PD', 'BL1', 'SA', 'FL1', 'DED', 'PPL', 'ELC']);
+    expect(Object.keys(read('leagues.json'))).toHaveLength(8);
+    expect(read('PD.json').code).toBe('PD');
+    expect(read('PL.json').priorSeason).toBe('2025-26');
   });
 
-  it('지난 시즌이 막혀 있어도(403) 이번 시즌만으로 정상 저장', async () => {
-    const { r, saved } = await run(403);
-    expect(saved.prior).toBeUndefined();
-    expect(saved.matches).toHaveLength(380);
-    expect(r.prior).toContain('이번 시즌 기록만으로 계산');
+  it('챔피언십: 프리미어리그에서 내려온 팀은 강한 전력으로 출발', async () => {
+    const { read } = await run();
+    const elc = read('ELC.json');
+    expect(elc.prior[5000].relegated).toBe(true);
+    const others = Object.entries(elc.prior).filter(([id]) => id !== '5000').map(([, v]: any) => v.att);
+    expect(elc.prior[5000].att).toBeGreaterThan(Math.min(...others));
+  });
+
+  it('한 리그가 막혀도 나머지는 정상', async () => {
+    const { rs, read } = await run({ blocked: ['DED'] });
+    expect(rs.find((r) => r.code === 'DED')!.ok).toBe(false);
+    expect(rs.filter((r) => r.ok)).toHaveLength(7);
+    expect(read('leagues.json').DED).toBeUndefined();
+  });
+
+  it('지난 시즌이 막혀 있어도 이번 시즌만으로 저장', async () => {
+    const { rs, read } = await run({ prevBlocked: true });
+    expect(read('PL.json').prior).toBeUndefined();
+    expect(rs.find((r) => r.code === 'PL')!.message).toContain('이번 시즌 기록만으로');
+  });
+
+  it('지난 시즌 데이터는 한 번 받으면 다시 받지 않음 (캐시) → 두 번째부터 요청 8번', async () => {
+    const cacheDir = pj(mkdtempSync(pj(tmpdir(), 'epl-')), 'cache');
+    const first = await run({ cacheDir });
+    const second = await run({ cacheDir });
+    expect(first.calls.filter((u) => u.includes('season=2025')).length).toBe(8);
+    expect(second.calls.filter((u) => u.includes('season=2025'))).toHaveLength(0);
+    expect(second.calls).toHaveLength(8);
+  });
+});
+
+describe('리그 설정', () => {
+  it('구간 확률 합', async () => {
+    // @ts-ignore
+    const { sumPos, LEAGUES } = await import('../public/leagues.js');
+    expect(sumPos([0.5, 0.3, 0.2], 1, 2)).toBeCloseTo(0.8, 9);
+    expect(sumPos([0.5, 0.3, 0.2], 3, 9)).toBeCloseTo(0.2, 9);
+    expect(LEAGUES.map((l: any) => l.code)).toEqual(['PL', 'PD', 'BL1', 'SA', 'FL1', 'DED', 'PPL', 'ELC']);
   });
 });
