@@ -1,0 +1,111 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<title>프리미어리그 순위 시뮬레이터 — 남은 경기 직접 찍어보기</title>
+<meta name="description" content="프리미어리그 남은 경기 결과를 직접 골라 최종 순위와 우승·챔피언스리그·강등 확률을 계산해 보세요." />
+<meta property="og:title" content="프리미어리그 순위 시뮬레이터" />
+<meta property="og:description" content="남은 경기 결과를 직접 찍고 우승·챔스·강등 확률 확인하기" />
+<meta name="theme-color" content="#0f1020" />
+<style>
+  :root {
+    --bg: #0f1020; --card: #181a2e; --line: #272a45; --text: #eef0fb; --muted: #9096b8;
+    --accent: #00e0a4; --accent2: #7b61ff; --win: #00c48c; --draw: #8a8fb0; --loss: #ff5a6e;
+    --ucl: #2f7bff; --uel: #f39c12; --rel: #ff4d5e;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.45 'Pretendard', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif; }
+  header { padding: max(14px, env(safe-area-inset-top)) 16px 10px; max-width: 860px; margin: 0 auto; }
+  h1 { margin: 0; font-size: 20px; letter-spacing: -.02em; }
+  h1 span { color: var(--accent); }
+  .sub { color: var(--muted); font-size: 12px; margin-top: 4px; }
+  .bar { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+  button { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 12px; cursor: pointer; }
+  button:active { transform: scale(.97); }
+  .primary { background: linear-gradient(135deg, var(--accent), #00b3ff); color: #04121a; border: 0; font-weight: 800; }
+  nav { position: sticky; top: 0; z-index: 10; background: rgba(15,16,32,.96); backdrop-filter: blur(8px); border-bottom: 1px solid var(--line); }
+  nav .in { max-width: 860px; margin: 0 auto; display: flex; }
+  nav button { flex: 1; border: 0; border-radius: 0; background: none; padding: 12px 4px; color: var(--muted); font-weight: 700; border-bottom: 2px solid transparent; }
+  nav button.on { color: var(--text); border-bottom-color: var(--accent); }
+  main { max-width: 860px; margin: 0 auto; padding: 10px 10px 90px; }
+  .note { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; color: var(--muted); font-size: 12px; margin-bottom: 10px; }
+  .note b { color: var(--text); }
+  table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; }
+  th { color: var(--muted); font-size: 11px; font-weight: 600; padding: 6px 4px; text-align: right; white-space: nowrap; }
+  td { padding: 8px 4px; border-top: 1px solid var(--line); text-align: right; white-space: nowrap; }
+  th:nth-child(2), td:nth-child(2) { text-align: left; }
+  tr.team { cursor: pointer; }
+  tr.team:active td { background: #1e2140; }
+  .rk { width: 26px; text-align: center !important; font-weight: 800; position: relative; }
+  .rk::before { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 2px; background: var(--z, transparent); }
+  .tm { display: flex; align-items: center; gap: 7px; max-width: 150px; overflow: hidden; text-overflow: ellipsis; font-weight: 700; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 0 2px rgba(255,255,255,.08); }
+  .pts { font-weight: 800; }
+  .pct { font-weight: 700; border-radius: 6px; min-width: 44px; }
+  .mv { font-size: 11px; color: var(--muted); }
+  .mv.up { color: var(--win); } .mv.down { color: var(--loss); }
+  .hide-sm { }
+  @media (max-width: 520px) { .hide-sm { display: none; } .tm { max-width: 108px; } td, th { padding-left: 3px; padding-right: 3px; } }
+  .md { margin: 14px 2px 6px; color: var(--muted); font-size: 12px; font-weight: 700; display: flex; justify-content: space-between; align-items: center; }
+  .md button { padding: 4px 8px; font-size: 11px; }
+  .fx { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 8px; margin-bottom: 6px; }
+  .fx .row { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; }
+  .fx .h, .fx .a { display: flex; align-items: center; gap: 6px; font-weight: 700; min-width: 0; }
+  .fx .h { justify-content: flex-end; text-align: right; }
+  .fx .h span, .fx .a span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .picks { display: flex; gap: 4px; }
+  .picks button { width: 44px; padding: 7px 0; font-size: 12px; font-weight: 800; border-radius: 8px; color: var(--muted); }
+  .picks button.on[data-r=H] { background: var(--win); color: #03140e; border-color: var(--win); }
+  .picks button.on[data-r=D] { background: var(--draw); color: #0b0c18; border-color: var(--draw); }
+  .picks button.on[data-r=A] { background: var(--loss); color: #1a0307; border-color: var(--loss); }
+  .fx .meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 11px; margin-top: 5px; }
+  .badge { font-size: 10px; padding: 1px 6px; border-radius: 99px; background: var(--loss); color: #fff; font-weight: 800; }
+  select { font: inherit; color: var(--text); background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px; max-width: 100%; }
+  .sheet { position: fixed; inset: 0; z-index: 30; background: rgba(0,0,0,.55); display: flex; align-items: flex-end; justify-content: center; }
+  .sheet .box { background: var(--bg); border: 1px solid var(--line); border-radius: 18px 18px 0 0; width: 100%; max-width: 640px; max-height: 88vh; overflow: auto; padding: 16px 14px max(20px, env(safe-area-inset-bottom)); }
+  .sheet h2 { margin: 0 0 4px; font-size: 18px; display: flex; align-items: center; gap: 8px; }
+  .dist { display: flex; align-items: flex-end; gap: 2px; height: 110px; margin: 14px 0 4px; }
+  .dist div { flex: 1; background: var(--accent2); border-radius: 3px 3px 0 0; min-height: 1px; position: relative; }
+  .dist div.cur { background: var(--accent); }
+  .distx { display: flex; gap: 2px; font-size: 9px; color: var(--muted); }
+  .distx span { flex: 1; text-align: center; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin-top: 10px; }
+  .stats div { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px; text-align: center; }
+  .stats small { display: block; color: var(--muted); font-size: 11px; }
+  .stats b { font-size: 17px; }
+  .busy { position: fixed; top: 10px; right: 10px; z-index: 40; font-size: 11px; background: var(--card); border: 1px solid var(--line); padding: 4px 8px; border-radius: 99px; color: var(--muted); opacity: 0; transition: opacity .15s; }
+  .busy.on { opacity: 1; }
+  .toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: #262a4a; border: 1px solid var(--line); padding: 10px 16px; border-radius: 12px; z-index: 50; opacity: 0; transition: .2s; pointer-events: none; white-space: nowrap; }
+  .toast.on { opacity: 1; }
+  footer { max-width: 860px; margin: 0 auto; padding: 0 16px 40px; color: var(--muted); font-size: 11px; line-height: 1.7; }
+  footer a { color: var(--muted); }
+  .err { color: var(--loss); padding: 24px; text-align: center; }
+</style>
+</head>
+<body>
+<header>
+  <h1>프리미어리그 <span>순위 시뮬레이터</span></h1>
+  <div class="sub" id="sub">불러오는 중…</div>
+  <div class="bar">
+    <button class="primary" id="shareImg">📸 내 예측 이미지</button>
+    <button id="shareLink">🔗 링크 복사</button>
+    <button id="reset">↺ 초기화</button>
+  </div>
+</header>
+<nav><div class="in">
+  <button data-tab="table" class="on">예상 순위</button>
+  <button data-tab="fixtures">남은 경기 찍기</button>
+</div></nav>
+<main id="main"><p class="err" id="loading">데이터 불러오는 중…</p></main>
+<footer>
+  <span id="modelNote">남은 경기는 각 팀의 득점·실점으로 계산한 공격력·수비력을 바탕으로 수천 번 시뮬레이션합니다.</span> 직접 고른 경기는 그 결과로 고정돼요.
+  재미로 보는 예측이며 실제 결과와 다를 수 있습니다. <b>도박·베팅 목적으로 사용하지 마세요.</b><br />
+  동률 순위는 승점 → 골득실 → 다득점 순으로만 정렬합니다 (실제 규정의 상대 전적 등은 반영하지 않음).<br />
+  Football data provided by the <a href="https://www.football-data.org" target="_blank" rel="noopener">Football-Data.org</a> API · 이 사이트는 프리미어리그 및 각 구단과 관련이 없습니다.
+</footer>
+<div class="busy" id="busy">계산 중…</div>
+<div class="toast" id="toast"></div>
+<script type="module" src="./app.js"></script>
+</body>
+</html>
