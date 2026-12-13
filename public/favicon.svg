@@ -1,0 +1,16 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="g" x1="0" y1="1" x2="1" y2="0">
+      <stop offset="0" stop-color="#00e0a4"/>
+      <stop offset="1" stop-color="#00b3ff"/>
+    </linearGradient>
+  </defs>
+  <rect width="64" height="64" rx="15" fill="#181a2e"/>
+  <!-- 올라가는 순위 막대 3개 -->
+  <rect x="12" y="38" width="9" height="14" rx="2.5" fill="#7b61ff"/>
+  <rect x="27" y="29" width="9" height="23" rx="2.5" fill="#7b61ff" opacity=".85"/>
+  <rect x="42" y="34" width="9" height="18" rx="2.5" fill="url(#g)"/>
+  <!-- 가장 높은 막대 위의 공 -->
+  <circle cx="31.5" cy="17" r="8" fill="url(#g)"/>
+  <path d="M31.5 12.6l3.6 2.6-1.4 4.2h-4.4l-1.4-4.2z" fill="#181a2e"/>
+</svg>
